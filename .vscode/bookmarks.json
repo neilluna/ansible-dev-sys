@@ -1,0 +1,49 @@
+{
+	"files": [
+		{
+			"path": "dev-sys.sh",
+			"bookmarks": [
+				{
+					"line": 401,
+					"column": 0,
+					"label": ""
+				},
+				{
+					"line": 491,
+					"column": 0,
+					"label": ""
+				}
+			]
+		},
+		{
+			"path": "ansible/dev-sys.yml",
+			"bookmarks": [
+				{
+					"line": 76,
+					"column": 0,
+					"label": ""
+				}
+			]
+		},
+		{
+			"path": "ansible/roles/python/tasks/install.yml",
+			"bookmarks": [
+				{
+					"line": 3,
+					"column": 0,
+					"label": ""
+				}
+			]
+		},
+		{
+			"path": "ansible/roles/pyenv_environment/files/.bashrc.d/pyenv-vars.sh",
+			"bookmarks": [
+				{
+					"line": 1,
+					"column": 0,
+					"label": ""
+				}
+			]
+		}
+	]
+}

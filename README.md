@@ -1,4 +1,5 @@
 # ansible-dev-sys
-Version 0.2.3
 
-Provision a development environment using Ansible.
+Version 1.0.0
+
+Self provision a development system using Ansible.

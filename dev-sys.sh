@@ -311,8 +311,11 @@ if [ ${?} -ne 0 ]; then
 	echo_info "Installing git ..."
 	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install git ${APT_GET_OPTIONS}
 
-	echo_info "Adding git to ${INSTALLATION_MANIFEST_FILE} ..."
-	echo git >> ${INSTALLATION_MANIFEST_FILE}
+	grep -xq git ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
+	if [ ${?} -ne 0 ]; then
+		echo_info "Adding git to ${INSTALLATION_MANIFEST_FILE} ..."
+		echo git >> ${INSTALLATION_MANIFEST_FILE}
+	fi
 fi
 
 # ansible-dev-sys: Where is it, and is it being managed by an external process?
@@ -386,7 +389,7 @@ EOF
 cat << 'EOF' >> ${DEV_SYS_PROXY_SCRIPT}
 exec $(which bash) -c "${DEV_SYS_SCRIPT} ${*}"
 EOF
-chmod ${ASSET_SCRIPT_MODE} ${DEV_SYS_PROXY_SCRIPT}
+set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${DEV_SYS_PROXY_SCRIPT}
 
 # bash-environment: Where is it, and is it being managed by an external process?
 # If bash-environment is being managed externally, then the Ansible bash-environment role will not update it.
@@ -399,242 +402,216 @@ else
 	readonly BASH_ENVIRONMENT_MANAGED_EXTERNALLY=false
 fi
 
-# Install or update the pyenv dependencies.
-# https://github.com/pyenv/pyenv/wiki#suggested-build-environment
-echo_info "Installing or updating the pyenv prerequisites ..."
-retry_if_fail sudo apt install --yes build-essential libssl-dev zlib1g-dev \
-libbz2-dev libreadline-dev libsqlite3-dev curl \
-libncursesw5-dev xz-utils tk-dev libxml2-dev libxmlsec1-dev libffi-dev liblzma-dev \
-llvm
+# build-essential is needed for compiling certain software from source, such as Rust targets.
+which cc >/dev/null 2>&1
+if [ ${?} -ne 0 ]; then
+	echo_info "Installing build-essential ..."
+	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install build-essential ${APT_GET_OPTIONS}
 
-# Install or update pyenv.
-# Using pyenv will reduce the risk of corrupting the system Python.
-pyenv_assets_dir=${ASSETS_DIR}/pyenv
-create_dir_with_mode ${ASSET_DIR_MODE} ${pyenv_assets_dir}
-if [ -z "${PYENV_ROOT}" ]; then
-	export PYENV_ROOT=${HOME}/.pyenv
-	export PATH=${PYENV_ROOT}/bin:${PATH}
-
-	pyenv_installer_script=${pyenv_assets_dir}/pyenv-installer.sh
-	echo_info "Downloading ${pyenv_installer_script} ..."
-	retry_if_fail curl --silent --show-error https://pyenv.run --output ${pyenv_installer_script}
-	chmod ${ASSET_SCRIPT_MODE} ${pyenv_installer_script}
-
-	# Unfortunately, the pyenv installation script may not return an error code if something goes wrong.
-	# This means that prefixing it with 'retry_if_fail' does no good.
-	# The best that we can do is to run pyenv doctor after the installation.
-	echo_info "Installing pyenv ..."
-	${pyenv_installer_script}
-
-	echo_info "Adding pyenv to ${installation_manifest_file} ..."
-	echo pyenv >> ${installation_manifest_file}
-else
-	grep -xq pyenv ${installation_manifest_file} >/dev/null 2>&1
-	if [ ${?} -eq 0 ]; then
-		echo_info "Updating pyenv ..."
-		retry_if_fail pyenv update
+	grep -xq build-essential ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
+	if [ ${?} -ne 0 ]; then
+		echo_info "Adding build-essential to ${INSTALLATION_MANIFEST_FILE} ..."
+		echo build-essential >> ${INSTALLATION_MANIFEST_FILE}
 	fi
 fi
 
-# Create or update the pyenv script for bash-environment.
-pyenv_vars_script=${pyenv_assets_dir}/pyenv-vars.sh
-echo_info "Creating ${pyenv_vars_script} ..."
-cat << EOF >| ${pyenv_vars_script}
-#!/usr/bin/env bash
-export PYENV_ROOT="${PYENV_ROOT}"
-EOF
-cat << 'EOF' >> ${pyenv_vars_script}
-PATH="${PYENV_ROOT}/bin:${PATH}"
-eval "$(pyenv init --path)"
-eval "$(pyenv virtualenv-init -)"
-EOF
-chmod ${ASSET_SCRIPT_MODE} ${pyenv_vars_script}
-
-echo_info "Sourcing ${pyenv_vars_script} ..."
-source ${pyenv_vars_script}
-
-echo_info "Checking pyenv ..."
-pyenv doctor --cpython || exit 1
-
-# Install an isolated instance of Python for use by the dev-sys tools and Ansible.
-python_version=3.12.1
-if [ ! -d ${PYENV_ROOT}/versions/${python_version} ]; then
-	echo_info "Installing Python ${python_version} for the dev-sys Python virtual environment ..."
-	retry_if_fail pyenv install ${python_version}
-	pyenv rehash
-
-	echo_info "Adding python-${python_version} to ${installation_manifest_file} ..."
-	echo python-${python_version} >> ${installation_manifest_file}
-fi
-
-# Create or replace the dev-sys Python virtual environment.
-if [ ! -d ${PYENV_ROOT}/versions/${python_version}/envs/dev-sys ]; then
-	if [ ! -z "$(pyenv virtualenvs | awk '/^\*? +/ && ($1 == "*" ? $2 : $1) == "dev-sys"')" ]; then
-		echo_info "Removing the old dev-sys Python virtual environment ..."
-		pyenv virtualenv-delete --force dev-sys
-	fi
-	echo_info "Creating the dev-sys Python virtual environment ..."
-	pyenv virtualenv ${python_version} dev-sys
-fi
-echo_info "Activating the dev-sys Python virtual environment ..."
-export PYENV_VERSION=dev-sys
-
-# Ansible prerequisite cryptography requires rust and cargo.
-rust_assets_dir=${ASSETS_DIR}/rust
-create_dir_with_mode ${ASSET_DIR_MODE} ${rust_assets_dir}
+# A Rust toolchain is needed for compiling certain software from source,
+# such as some UV Python distributions and Ansible prerequisite cryptography.
 which rustup >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
-	rust_installer_script=${rust_assets_dir}/rust-installer.sh
-	echo_info "Downloading ${rust_installer_script} ..."
-	retry_if_fail curl --silent --show-error https://sh.rustup.rs --output ${rust_installer_script}
-	chmod ${ASSET_SCRIPT_MODE} ${rust_installer_script}
+	readonly RUST_ASSETS_DIR=${ASSETS_DIR}/rust
+	create_dir_with_mode ${ASSET_DIR_MODE} ${RUST_ASSETS_DIR}
+
+	readonly RUST_CURL_OPTIONS="--silent --show-error --fail"
+	readonly RUST_INSTALLER_URL="https://sh.rustup.rs"
+	readonly RUST_INSTALLER_SCRIPT=${RUST_ASSETS_DIR}/rustup-init.sh
+	echo_info "Downloading ${RUST_INSTALLER_SCRIPT} ..."
+	retry_if_fail curl ${RUST_CURL_OPTIONS} ${RUST_INSTALLER_URL} --output ${RUST_INSTALLER_SCRIPT}
+	set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${RUST_INSTALLER_SCRIPT}
 
 	# The rust installation script may not return an error code if something goes wrong.
 	# If so, this means that prefixing it with 'retry_if_fail' does no good.
-	# The best that we can do is to check if 'rustc --version' runs after the installation.
-	echo_info "Installing rust ..."
-	${rust_installer_script} -y --no-modify-path
+	echo_info "Installing Rust ..."
+	${RUST_INSTALLER_SCRIPT} --yes --quiet
+	echo_info "Sourcing ${HOME}/.cargo/env ..."
+	source ${HOME}/.cargo/env
 
-	echo_info "Adding rust to ${installation_manifest_file} ..."
-	echo rust >> ${installation_manifest_file}
-else
-	grep -xq rust ${installation_manifest_file} >/dev/null 2>&1
-	if [ ${?} -eq 0 ]; then
-		echo_info "Updating rust ..."
-		retry_if_fail rustup update
+	# Verify the installation by compiling a simple Hello World program.
+	readonly HELLO_RS=${RUST_ASSETS_DIR}/hello.rs
+	readonly HELLO_BIN=${RUST_ASSETS_DIR}/hello
+	echo_info "Verifying the Rust installation ..."
+	echo 'fn main() { println!("Hello World"); }' > ${HELLO_RS}
+	set_mode dont_use_sudo ${ASSET_FILE_MODE} ${HELLO_RS}
+	rustc ${HELLO_RS} -o ${HELLO_BIN}
+	set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${HELLO_BIN}
+	${HELLO_BIN} || exit 1
+
+	grep -xq rust ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
+	if [ ${?} -ne 0 ]; then
+		echo_info "Adding rust to ${INSTALLATION_MANIFEST_FILE} ..."
+		echo rust >> ${INSTALLATION_MANIFEST_FILE}
 	fi
 fi
 
-grep -xq rust ${installation_manifest_file} >/dev/null 2>&1
-if [ ${?} -eq 0 ]; then
-	# Create or update the rust script for bash-environment.
-	rust_vars_script=${rust_assets_dir}/rust-vars.sh
-	echo_info "Creating ${rust_vars_script} ..."
-	cat <<-'EOF' >| ${rust_vars_script}
-	#!/usr/bin/env bash
-	source ${HOME}/.cargo/env
-	EOF
-	chmod ${ASSET_SCRIPT_MODE} ${rust_vars_script}
+# UV is used to manage Python distributions.
+which uv >/dev/null 2>&1
+if [ ${?} -ne 0 ]; then
+	readonly UV_ASSETS_DIR=${ASSETS_DIR}/uv
+	create_dir_with_mode ${ASSET_DIR_MODE} ${UV_ASSETS_DIR}
 
-	echo_info "Sourcing ${rust_vars_script} ..."
-	source ${rust_vars_script}
+	readonly UV_CURL_OPTIONS="--location --silent --show-error --fail"
+	readonly UV_INSTALLER_URL="https://astral.sh/uv/install.sh"
+	readonly UV_INSTALLER_SCRIPT=${UV_ASSETS_DIR}/uv-installer.sh
+	echo_info "Downloading ${UV_INSTALLER_SCRIPT} ..."
+	retry_if_fail curl ${UV_CURL_OPTIONS} ${UV_INSTALLER_URL} --output ${UV_INSTALLER_SCRIPT}
+	set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${UV_INSTALLER_SCRIPT}
+
+	# The uv installation script may not return an error code if something goes wrong.
+	# If so, this means that prefixing it with 'retry_if_fail' does no good.
+	echo_info "Installing UV ..."
+	${UV_INSTALLER_SCRIPT} --quiet
+	echo_info "Sourcing ${HOME}/.local/bin/env ..."
+	source ${HOME}/.local/bin/env
+
+	# Verify the installation.
+	echo_info "Verifying the UV installation ..."
+	uv --version || exit 1
+
+	grep -xq uv ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
+	if [ ${?} -ne 0 ]; then
+		echo_info "Adding uv to ${INSTALLATION_MANIFEST_FILE} ..."
+		echo uv >> ${INSTALLATION_MANIFEST_FILE}
+	fi
 fi
 
-echo_info "Checking rust ..."
-rustup --version || exit 1
+# Install an isolated instance of Python for use by the dev-sys tools and Ansible.
+readonly PYTHON_VERSION=3.15
+uv python find --managed-python ${PYTHON_VERSION} >/dev/null 2>&1
+if [ ${?} -ne 0 ]; then
+	echo_info "Installing Python ${PYTHON_VERSION} for the UV Ansible project ..."
+	retry_if_fail uv python install ${PYTHON_VERSION}
 
-# Install or update Ansible.
-# Upgrading Ansible with pip is known to cause problems. Uninstall the old versions first.
-if [ "$(pip list --disable-pip-version-check 2>/dev/null | awk '$1 == "ansible"')" ]; then
-	echo_info "Uninstalling Ansible ..."
-	retry_if_fail pip uninstall ansible --disable-pip-version-check --yes
+	echo_info "Adding python-${PYTHON_VERSION} to ${INSTALLATION_MANIFEST_FILE} ..."
+	echo python-${PYTHON_VERSION} >> ${INSTALLATION_MANIFEST_FILE}
 fi
-if [ "$(pip list --disable-pip-version-check 2>/dev/null | awk '$1 == "ansible-base"')" ]; then
-	echo_info "Uninstalling Ansible base ..."
-	retry_if_fail pip uninstall ansible-base --disable-pip-version-check --yes
+
+# Create a project for Ansible, and install it.
+readonly ANSIBLE_PROJECT_DIR=${ASSETS_DIR}/ansible-project
+if [ ! -d ${ANSIBLE_PROJECT_DIR} ]; then
+	create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_PROJECT_DIR}
+	pushd ${ANSIBLE_PROJECT_DIR} >/dev/null 2>&1
+	uv init --bare || exit 1
+	uv python pin ${PYTHON_VERSION} || exit 1
+	uv add ansible || exit 1
+	uv add ansible-lint jmespath netaddr || exit 1
+	popd >/dev/null 2>&1
 fi
-echo_info "Installing Ansible ..."
-retry_if_fail pip install ansible --disable-pip-version-check
 
 # Create the Ansible provisioning directory.
 # This is where Ansible-related files will be stored.
-ansible_assets_dir=${ASSETS_DIR}/ansible
-create_dir_with_mode ${ASSET_DIR_MODE} ${ansible_assets_dir}
+readonly ANSIBLE_ASSETS_DIR=${ASSETS_DIR}/ansible
+create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_ASSETS_DIR}
 
 # Create the Ansible inventories directory.
-ansible_inventories_dir=${ansible_assets_dir}/inventories
-create_dir_with_mode ${ASSET_DIR_MODE} ${ansible_inventories_dir}
+readonly ANSIBLE_INVENTORIES_DIR=${ANSIBLE_ASSETS_DIR}/inventories
+create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_INVENTORIES_DIR}
 
 # Create the Ansible host variables for this system.
-ansible_host_vars_dir=${ansible_inventories_dir}/host_vars
-create_dir_with_mode ${ASSET_DIR_MODE} ${ansible_host_vars_dir}
-ansible_host_vars_file=${ansible_host_vars_dir}/$(hostname).yml
-echo_info "Creating ${ansible_host_vars_file} ..."
-cat << EOF >| ${ansible_host_vars_file}
+readonly ANSIBLE_HOST_VARS_DIR=${ANSIBLE_INVENTORIES_DIR}/host_vars
+create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_HOST_VARS_DIR}
+readonly ANSIBLE_HOST_VARS_FILE=${ANSIBLE_HOST_VARS_DIR}/$(hostname).yml
+echo_info "Creating ${ANSIBLE_HOST_VARS_FILE} ..."
+pushd ${ANSIBLE_PROJECT_DIR} >/dev/null 2>&1
+cat << EOF >| ${ANSIBLE_HOST_VARS_FILE}
 ---
 ansible_connection: ssh
 ansible_host: 127.0.0.1
-ansible_python_interpreter: $(PYENV_VERSION=system pyenv which python3)
+ansible_python_interpreter: $(uv python find)
 ansible_user: $(whoami)
-ansible_ssh_private_key_file: ${ssh_private_key_file}
+ansible_ssh_private_key_file: ${SSH_PRIVATE_KEY_FILE}
 EOF
-chmod ${ASSET_FILE_MODE} ${ansible_host_vars_file}
+set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_HOST_VARS_FILE}
+popd >/dev/null 2>&1
 
 # Create the Ansible group variables for this system.
-ansible_group_vars_dir=${ansible_inventories_dir}/group_vars
-create_dir_with_mode ${ASSET_DIR_MODE} ${ansible_group_vars_dir}
-ansible_group_vars_file=${ansible_group_vars_dir}/dev_sys.yml
-echo_info "Creating ${ansible_group_vars_file} ..."
-cat << EOF >| ${ansible_group_vars_file}
+readonly ANSIBLE_GROUP_VARS_DIR=${ANSIBLE_INVENTORIES_DIR}/group_vars
+create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_GROUP_VARS_DIR}
+readonly ANSIBLE_GROUP_VARS_FILE=${ANSIBLE_GROUP_VARS_DIR}/dev-sys.yml
+echo_info "Creating ${ANSIBLE_GROUP_VARS_FILE} ..."
+cat << EOF >| ${ANSIBLE_GROUP_VARS_FILE}
 ---
 EOF
-chmod ${ASSET_FILE_MODE} ${ansible_group_vars_file}
+set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_GROUP_VARS_FILE}
 
 # Determine if the Ansible bash-environment role needs to run its "install" script.
-# The "install" script only needs to be is run if bash-environment changes.
+# The "install" script only needs to be run if bash-environment changes.
 # If bash-environment is being managed by this script (not externally),
-#   then the Ansible bash-environment role will detect changes to bash-environment. Nothing is done here.
+# then the Ansible bash-environment role will detect changes to bash-environment, and nothing needs to be done here.
 # If bash-environment is being managed externally,
-#   then changes to bash-environment are detected with hashes of the directory's contents. That is done here.
+# then changes to bash-environment are detected with hashes of the directory's contents. That is done here.
 bash_environment_run_install=false
 if [ ${BASH_ENVIRONMENT_MANAGED_EXTERNALLY} == true ]; then
-	cd ${BASH_ENVIRONMENT_DIR}
+	pushd ${BASH_ENVIRONMENT_DIR} >/dev/null
 	echo_info "Computing the hash of ${BASH_ENVIRONMENT_DIR} ..."
-	bash_environment_hash=$(find . -type f | sort | xargs sha1sum | sha1sum | awk '{ print $1}')
+	readonly BASH_ENVIRONMENT_HASH=$(find . -type f | sort | xargs sha1sum | sha1sum | awk '{ print $1}')
 
-	bash_environment_previous_hash_script=${ASSETS_DIR}/bash-environment-previous-hash.sh
-	if [ -f ${bash_environment_previous_hash_script} ]; then
-		echo_info "Sourcing ${bash_environment_previous_hash_script} ..."
-		source ${bash_environment_previous_hash_script}
-		if [ "${bash_environment_hash}" != "${bash_environment_previous_hash}" ]; then
+	readonly BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT=${ASSETS_DIR}/bash-environment-previous-hash.sh
+	if [ -f ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ]; then
+		echo_info "Sourcing ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ..."
+		source ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
+		if [ "${BASH_ENVIRONMENT_HASH}" != "${bash_environment_previous_hash}" ]; then
 			bash_environment_run_install=true
 		fi
 	else
 		bash_environment_run_install=true
 	fi
 
-	echo_info "Creating ${bash_environment_previous_hash_script} ..."
-	cat <<-EOF >| ${bash_environment_previous_hash_script}
+	echo_info "Creating ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ..."
+	cat <<-EOF >| ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
 	#!/usr/bin/env bash
-	bash_environment_previous_hash=${bash_environment_hash}
+	bash_environment_previous_hash=${BASH_ENVIRONMENT_HASH}
 	EOF
-	chmod ${ASSET_SCRIPT_MODE} ${bash_environment_previous_hash_script}
+	set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
+	popd >/dev/null
 fi
 echo_info "bash_environment_run_install = ${bash_environment_run_install}"
 
 # Add the bash-environment variables to the Ansible group variables.
-echo_info "Adding the bash-environment variables to ${ansible_group_vars_file} ..."
-cat << EOF >> ${ansible_group_vars_file}
+echo_info "Adding the bash-environment variables to ${ANSIBLE_GROUP_VARS_FILE} ..."
+cat << EOF >> ${ANSIBLE_GROUP_VARS_FILE}
 bash_environment_dir: ${BASH_ENVIRONMENT_DIR}
 bash_environment_managed_externally: ${BASH_ENVIRONMENT_MANAGED_EXTERNALLY}
 bash_environment_run_install: ${bash_environment_run_install}
 EOF
 if [ ! -z "${BASH_ENVIRONMENT_VERSION}" ]; then
-	echo "bash_environment_version: '${BASH_ENVIRONMENT_VERSION}'" >> ${ansible_group_vars_file}
+	echo "bash_environment_version: '${BASH_ENVIRONMENT_VERSION}'" >> ${ANSIBLE_GROUP_VARS_FILE}
 fi
 
 # Create the Ansible inventory file.
-ansible_inventory_file=${ansible_inventories_dir}/inventory.ini
-echo_info "Creating ${ansible_inventory_file} ..."
-cat << EOF >| ${ansible_inventory_file}
-[dev_sys]
+readonly ANSIBLE_INVENTORY_FILE=${ANSIBLE_INVENTORIES_DIR}/inventory.ini
+echo_info "Creating ${ANSIBLE_INVENTORY_FILE} ..."
+cat << EOF >| ${ANSIBLE_INVENTORY_FILE}
+[dev-sys]
 $(hostname)
 EOF
-chmod ${ASSET_FILE_MODE} ${ansible_inventory_file}
+set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_INVENTORY_FILE}
 
 # Create the Ansible configuration file.
-ansible_config_file=${ansible_assets_dir}/ansible.cfg
-echo_info "Creating ${ansible_config_file} ..."
-cat << EOF >| ${ansible_config_file}
+readonly ANSIBLE_CONFIG_FILE=${ANSIBLE_ASSETS_DIR}/ansible.cfg
+echo_info "Creating ${ANSIBLE_CONFIG_FILE} ..."
+cat << EOF >| ${ANSIBLE_CONFIG_FILE}
 [defaults]
 force_color = True
-inventory = ${ansible_inventory_file}
+inventory = ${ANSIBLE_INVENTORY_FILE}
 roles_path = ${ANSIBLE_DEV_SYS_DIR}/ansible/roles
 EOF
-chmod ${ASSET_FILE_MODE} ${ansible_config_file}
-export ANSIBLE_CONFIG=${ansible_config_file}
+set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_CONFIG_FILE}
+export ANSIBLE_CONFIG=${ANSIBLE_CONFIG_FILE}
 
+pushd ${ANSIBLE_PROJECT_DIR} >/dev/null 2>&1
+readonly ANSIBLE_CMD="uv run ansible-playbook ${ANSIBLE_DEV_SYS_DIR}/ansible/dev-sys.yml --tags ${ansible_tags}"
 echo_info "Running the Ansible playbook ..."
-ansible-playbook ${ANSIBLE_DEV_SYS_DIR}/ansible/dev-sys.yml --tags ${ansible_tags} || exit 1
+${ANSIBLE_CMD} || exit 1
+popd >/dev/null
 
 exit 0

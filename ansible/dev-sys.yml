@@ -2,103 +2,88 @@
 - hosts: dev_sys
   vars:
     roles_evaluated: []
-    python_versions_evaluated: []
+    # python_versions_evaluated: []
 
   roles:
-  - role: aws_cli
-    tags: aws
-    when: "'aws_cli' not in roles_evaluated"
+    # - role: aws_cli
+    #   tags: aws
+    #   when: "'aws_cli' not in roles_evaluated"
 
-  - role: bash_environment
-    tags: always
+    - role: bash_environment
+      tags: always
 
-  - role: dev_sys
-    tags: always
+    - role: dev_sys
+      tags: always
 
-  - role: docker
-    tags: docker
-    vars:
-      docker_users:
-        - '{{ ansible_user_id }}'
-    when: "'docker' not in roles_evaluated"
+    # - role: docker
+    #   tags: docker
+    #   vars:
+    #     docker_users:
+    #       - "{{ ansible_user_id }}"
+    #   when: "'docker' not in roles_evaluated"
 
-  - role: docker_compose
-    tags: docker
-    vars:
-      docker_compose_version: '1.26.0'
-    when: "'docker_compose' not in roles_evaluated"
+    # - role: docker_compose
+    #   tags: docker
+    #   vars:
+    #     docker_compose_version: "1.26.0"
+    #   when: "'docker_compose' not in roles_evaluated"
 
-  - role: fzf
-    tags: fzf
-    when: "'fzf' not in roles_evaluated"
+    # - role: fzf
+    #   tags: fzf
+    #   when: "'fzf' not in roles_evaluated"
 
-  - role: git
-    tags: git
+    - role: git
+      tags: git
 
-  - role: go
-    tags: go
-    vars:
-      go_version: '1.14.4'
-    when: "'go' not in roles_evaluated"
+    # - role: go
+    #   tags: go
+    #   vars:
+    #     go_version: "1.14.4"
+    #   when: "'go' not in roles_evaluated"
 
-  - role: jq
-    tags: jq
+    # - role: jq
+    #   tags: jq
 
-  - role: mercurial
-    tags: mercurial
-    vars:
-      mercurial_python_version: '3.7.7'
-    when: "'mercurial' not in roles_evaluated"
+    # - role: nodejs
+    #   tags: nodejs
+    #   vars:
+    #     nodejs_version: "10.17.0"
+    #   when: "'nodejs' not in roles_evaluated"
 
-  - role: mkcert
-    tags: mkcert
-    vars:
-      mkcert_version: '1.4.1'
-    when: "'mkcert' not in roles_evaluated"
+    # - role: nvm
+    #   tags: nvm
+    #   vars:
+    #     nvm_version: "0.35.0"
+    #   when: "'nvm' not in roles_evaluated"
 
-  - role: nodejs
-    tags: nodejs
-    vars:
-      nodejs_version: '10.17.0'
-    when: "'nodejs' not in roles_evaluated"
+    # - role: python
+    #   tags: python2
+    #   vars:
+    #     python_version: "2.7.18"
 
-  - role: nvm
-    tags: nvm
-    vars:
-      nvm_version: '0.35.0'
-    when: "'nvm' not in roles_evaluated"
+    # - role: python
+    #   tags: [python, python3]
+    #   vars:
+    #     python_version: "3.12.1"
 
-  - role: pyenv_environment
-    tags: always
+    # - role: ruby
+    #   tags: ruby
 
-  - role: python
-    tags: python2
-    vars:
-      python_version: '2.7.18'
+    # - role: sceptre
+    #   tags: sceptre
+    #   vars:
+    #     sceptre_python_version: "3.8.3"
+    #   when: "'sceptre' not in roles_evaluated"
 
-  - role: python
-    tags: [ python, python3 ]
-    vars:
-      python_version: '3.8.3'
+    # - role: sqlite
+    #   tags: sqlite
 
-  - role: ruby
-    tags: ruby
+    # - role: unzip
+    #   tags: zip
 
-  - role: sceptre
-    tags: sceptre
-    vars:
-      sceptre_python_version: '3.8.3'
-    when: "'sceptre' not in roles_evaluated"
+    # - role: yq
+    #   tags: yq
+    #   when: "'yq' not in roles_evaluated"
 
-  - role: sqlite
-    tags: sqlite
-
-  - role: unzip
-    tags: zip
-
-  - role: yq
-    tags: yq
-    when: "'yq' not in roles_evaluated"
-
-  - role: zip
-    tags: zip
+    # - role: zip
+    #   tags: zip

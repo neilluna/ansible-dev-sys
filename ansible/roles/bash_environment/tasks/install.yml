@@ -1,0 +1,28 @@
+---
+- name: "If bash_environment is not managed externally..."
+  when: not bash_environment_managed_externally
+  block:
+    - name: "Cloning or updating the repository ..."
+      ansible.builtin.git:
+        repo: "https://github.com/neilluna/bash-environment.git"
+        dest: "{{ bash_environment_dir }}"
+        version: "{{ bash_environment_version }}"
+      register: git_bash_environment_status
+    # If git fails, the task will automatically fail and stop the playbook.
+    - name: "Determining if {{ bash_environment_dir }}/bashenv.sh install should be run ..."
+      ansible.builtin.set_fact:
+        bash_environment_run_install: "{{ git_bash_environment_status.changed }}"
+    - name: "Adding {{ role_name }} to {{ installation_manifest }} ..."
+      ansible.builtin.lineinfile:
+        path: "{{ installation_manifest }}"
+        line: "{{ role_name }}"
+- name: "Making {{ bash_environment_dir }}/bashenv.sh executable ..."
+  ansible.builtin.file:
+    path: "{{ bash_environment_dir }}/bashenv.sh"
+    state: "file"
+    mode: "u+x"
+- name: "If install should be run ..."
+  when: bash_environment_run_install
+  block:
+    - name: "Running {{ bash_environment_dir }}/bashenv.sh install ..."
+      ansible.builtin.shell: "{{ bash_environment_dir }}/bashenv.sh install"

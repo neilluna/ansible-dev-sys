@@ -1,20 +1,10 @@
 {
 	"files": [
 		{
-			"path": "dev-sys.sh",
-			"bookmarks": [
-				{
-					"line": 613,
-					"column": 0,
-					"label": ""
-				}
-			]
-		},
-		{
 			"path": "ansible/dev-sys.yml",
 			"bookmarks": [
 				{
-					"line": 76,
+					"line": 61,
 					"column": 0,
 					"label": ""
 				}
@@ -25,16 +15,6 @@
 			"bookmarks": [
 				{
 					"line": 3,
-					"column": 0,
-					"label": ""
-				}
-			]
-		},
-		{
-			"path": "ansible/roles/pyenv_environment/files/.bashrc.d/pyenv-vars.sh",
-			"bookmarks": [
-				{
-					"line": 1,
 					"column": 0,
 					"label": ""
 				}

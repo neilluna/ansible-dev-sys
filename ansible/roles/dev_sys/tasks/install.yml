@@ -1,0 +1,10 @@
+---
+- name: "Installing {{ local_bin_dir }}/dev-sys.sh ..."
+  ansible.builtin.copy:
+    src: "bin/dev-sys.sh"
+    dest: "{{ local_bin_dir }}/dev-sys.sh"
+    mode: "u+x"
+- name: "Adding {{ role_name }} to {{ installation_manifest }} ..."
+  ansible.builtin.lineinfile:
+    path: "{{ installation_manifest }}"
+    line: "{{ role_name }}"

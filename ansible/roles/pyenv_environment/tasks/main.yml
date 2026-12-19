@@ -1,8 +1,0 @@
----
-- when: role_name not in roles_evaluated
-  import_tasks: tasks/evaluate.yml
-
-- when: role_name not in roles_evaluated
-  name: Marking {{ role_name }} as evaluated ...
-  set_fact:
-    roles_evaluated: '{{ roles_evaluated + [ role_name ] }}'

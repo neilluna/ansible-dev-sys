@@ -1,0 +1,20 @@
+---
+- name: "Where is git?"
+  ansible.builtin.command: "which git"
+  register: which_git_status
+  changed_when: false
+  failed_when: false
+- name: "If git is not installed ..."
+  when: which_git_status.rc != 0
+  block:
+    - name: "Installing git ..."
+      ansible.builtin.apt:
+        name: "git"
+        force_apt_get: yes
+        state: present
+      become: yes
+    # If apt fails, the task will automatically fail and stop the playbook.
+    - name: "Adding {{ role_name }} to {{ installation_manifest }} ..."
+      ansible.builtin.lineinfile:
+        path: "{{ installation_manifest }}"
+        line: "{{ role_name }}"

@@ -95,6 +95,23 @@ function set_mode()
 }
 
 # Create a directory, if it does not exist.
+# Specify whether to use sudo when setting the mode.
+# Valid values for use_sudo are "use_sudo", or any other value to indicate no sudo.
+# Usage: create_dir use_sudo dir
+function create_dir()
+{
+	local use_sudo=${1}
+	local dir=${2}
+	[ -d ${dir} ] && return
+	echo_info "Creating ${dir} ..."
+	if [ "${use_sudo}" = "use_sudo" ]; then
+		sudo mkdir -p ${dir}
+	else
+		mkdir -p ${dir}
+	fi
+}
+
+# Create a directory, if it does not exist.
 # If created, then set the mode of the new directory.
 # Usage: create_dir_with_mode mode dir
 function create_dir_with_mode()
@@ -102,8 +119,7 @@ function create_dir_with_mode()
 	local mode=${1}
 	local dir=${2}
 	[ -d ${dir} ] && return
-	echo_info "Creating ${dir} ..."
-	mkdir -p ${dir}
+	create_dir dont_use_sudo ${dir}
 	set_mode dont_use_sudo ${mode} ${dir}
 }
 
@@ -154,9 +170,10 @@ function retry_if_fail()
 # Modes for provisioned directory and file assets.
 # This will keep things private.
 # Along with other things, these modes are also used for private keys and credentials.
-readonly ASSET_DIR_MODE=u+rwx,go-rwx
-readonly ASSET_FILE_MODE=u+rw-x,go-rwx
-readonly ASSET_SCRIPT_MODE=u+rwx,go-rwx
+readonly ASSET_NO_GROUP_OTHER_MODE=go-rwx
+readonly ASSET_DIR_MODE=u+rwx,${ASSET_NO_GROUP_OTHER_MODE}
+readonly ASSET_FILE_MODE=u+rw-x,${ASSET_NO_GROUP_OTHER_MODE}
+readonly ASSET_SCRIPT_MODE=u+rwx,${ASSET_NO_GROUP_OTHER_MODE}
 
 # Argument variables with default values.
 ansible_tags=
@@ -217,13 +234,21 @@ readonly APT_GET_OPTIONS="--yes --option Dpkg::Options::=--force-confdef --optio
 # Do not buffer Python stdout.
 export PYTHONUNBUFFERED=TRUE
 
+# Create the local bin directory.
+readonly LOCAL_BIN_DIR=${HOME}/bin
+create_dir dont_use_sudo ${LOCAL_BIN_DIR}
+
 # Create the dev-sys assets directory.
 readonly ASSETS_DIR=${HOME}/.dev-sys
 create_dir_with_mode ${ASSET_DIR_MODE} ${ASSETS_DIR}
 
+# Create the script assets directory.
+readonly SCRIPT_ASSETS_DIR=${ASSETS_DIR}/scripts
+create_dir_with_mode ${ASSET_DIR_MODE} ${SCRIPT_ASSETS_DIR}
+
 # Determine the Ansible tags to use.
 saved_ansible_tags=always
-readonly DEV_SYS_VARS_SCRIPT=${ASSETS_DIR}/dev-sys-vars.sh
+readonly DEV_SYS_VARS_SCRIPT=${SCRIPT_ASSETS_DIR}/dev-sys-vars.sh
 [ -f ${DEV_SYS_VARS_SCRIPT} ] && source ${DEV_SYS_VARS_SCRIPT}
 [ -z "${ansible_tags}" ] && ansible_tags=${saved_ansible_tags}
 echo_info "Ansible tags: ${ansible_tags}"
@@ -245,10 +270,14 @@ check_program ssh-keyscan
 readonly SSH_DIR=${HOME}/.ssh
 create_dir_with_mode u+rwx,go-rwx ${SSH_DIR}
 
+# Create the SSH assets directory.
+readonly SSH_ASSETS_DIR=${ASSETS_DIR}/ssh
+create_dir_with_mode ${ASSET_DIR_MODE} ${SSH_ASSETS_DIR}
+
 # Create the SSH keys used to run commands as the dev-sys user.
 readonly SSH_KEY_BASENAME=id_dev-sys
-readonly SSH_PRIVATE_KEY_FILE=${ASSETS_DIR}/${SSH_KEY_BASENAME}
-readonly SSH_PUBLIC_KEY_FILE=${ASSETS_DIR}/${SSH_KEY_BASENAME}.pub
+readonly SSH_PRIVATE_KEY_FILE=${SSH_ASSETS_DIR}/${SSH_KEY_BASENAME}
+readonly SSH_PUBLIC_KEY_FILE=${SSH_ASSETS_DIR}/${SSH_KEY_BASENAME}.pub
 if [ ! -f ${SSH_PRIVATE_KEY_FILE} ]; then
 	echo_info "Creating new SSH keys for use by dev-sys ..."
 	ssh-keygen -C ${SSH_KEY_BASENAME} -f ${SSH_PRIVATE_KEY_FILE} -N ""
@@ -320,7 +349,7 @@ fi
 
 # ansible-dev-sys: Where is it, and is it being managed by an external process?
 # If ansible-dev-sys is being managed by an external process, then this script will not update it.
-readonly ANSIBLE_DEV_SYS_VARS_SCRIPT=${ASSETS_DIR}/ansible-dev-sys-vars.sh
+readonly ANSIBLE_DEV_SYS_VARS_SCRIPT=${SCRIPT_ASSETS_DIR}/ansible-dev-sys-vars.sh
 if [ -f ${ANSIBLE_DEV_SYS_VARS_SCRIPT} ]; then
 	echo_info "Sourcing ${ANSIBLE_DEV_SYS_VARS_SCRIPT} ..."
 	source ${ANSIBLE_DEV_SYS_VARS_SCRIPT}
@@ -331,7 +360,7 @@ fi
 
 # If ansible-dev-sys is being managed by this script (not externally), then install or update it.
 if [ ${ANSIBLE_DEV_SYS_MANAGED_EXTERNALLY} == false ]; then
-	readonly ANSIBLE_DEV_SYS_UPDATE_SCRIPT=${ASSETS_DIR}/ansible-dev-sys-update.sh
+	readonly ANSIBLE_DEV_SYS_UPDATE_SCRIPT=${SCRIPT_ASSETS_DIR}/ansible-dev-sys-update.sh
 	if [ -z "${DEV_SYS_CALLED_FROM_SELF_UPDATE}" ]; then
 
 		# Clone a new copy of ansible-dev-sys.
@@ -345,8 +374,8 @@ if [ ${ANSIBLE_DEV_SYS_MANAGED_EXTERNALLY} == false ]; then
 			git checkout ${ANSIBLE_DEV_SYS_VERSION} || exit 1
 			popd >/dev/null
 		fi
-		git config core.filemode false
 		readonly NEW_DEV_SYS_SCRIPT=${NEW_ANSIBLE_DEV_SYS_DIR}/dev-sys.sh
+		chmod -R ${ASSET_NO_GROUP_OTHER_MODE} ${NEW_ANSIBLE_DEV_SYS_DIR}
 		set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${NEW_DEV_SYS_SCRIPT}
 
 		# Create a separate update script.
@@ -380,7 +409,7 @@ if [ ${ANSIBLE_DEV_SYS_MANAGED_EXTERNALLY} == false ]; then
 fi
 
 # Create a proxy to this script.
-readonly DEV_SYS_PROXY_SCRIPT=${ASSETS_DIR}/dev-sys-proxy.sh
+readonly DEV_SYS_PROXY_SCRIPT=${SCRIPT_ASSETS_DIR}/dev-sys-proxy.sh
 echo_info "Creating ${DEV_SYS_PROXY_SCRIPT} ..."
 cat << EOF >| ${DEV_SYS_PROXY_SCRIPT}
 #!/usr/bin/env bash
@@ -393,7 +422,7 @@ set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${DEV_SYS_PROXY_SCRIPT}
 
 # bash-environment: Where is it, and is it being managed by an external process?
 # If bash-environment is being managed externally, then the Ansible bash-environment role will not update it.
-readonly BASH_ENVIRONMENT_VARS_SCRIPT=${ASSETS_DIR}/bash-environment-vars.sh
+readonly BASH_ENVIRONMENT_VARS_SCRIPT=${SCRIPT_ASSETS_DIR}/bash-environment-vars.sh
 if [ -f ${BASH_ENVIRONMENT_VARS_SCRIPT} ]; then
 	echo_info "Sourcing ${BASH_ENVIRONMENT_VARS_SCRIPT} ..."
 	source ${BASH_ENVIRONMENT_VARS_SCRIPT}
@@ -505,15 +534,16 @@ if [ ! -d ${ANSIBLE_PROJECT_DIR} ]; then
 	uv add ansible || exit 1
 	uv add ansible-lint jmespath netaddr || exit 1
 	popd >/dev/null 2>&1
+	chmod -R ${ASSET_NO_GROUP_OTHER_MODE} ${ANSIBLE_PROJECT_DIR}
 fi
 
-# Create the Ansible provisioning directory.
+# Create the Ansible configuration directory.
 # This is where Ansible-related files will be stored.
-readonly ANSIBLE_ASSETS_DIR=${ASSETS_DIR}/ansible
-create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_ASSETS_DIR}
+readonly ANSIBLE_CONFIG_DIR=${ASSETS_DIR}/ansible-config
+create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_CONFIG_DIR}
 
 # Create the Ansible inventories directory.
-readonly ANSIBLE_INVENTORIES_DIR=${ANSIBLE_ASSETS_DIR}/inventories
+readonly ANSIBLE_INVENTORIES_DIR=${ANSIBLE_CONFIG_DIR}/inventories
 create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_INVENTORIES_DIR}
 
 # Create the Ansible host variables for this system.
@@ -526,7 +556,7 @@ cat << EOF >| ${ANSIBLE_HOST_VARS_FILE}
 ---
 ansible_connection: ssh
 ansible_host: 127.0.0.1
-ansible_python_interpreter: $(uv python find)
+ansible_python_interpreter: "{{ ansible_playbook_python }}"
 ansible_user: $(whoami)
 ansible_ssh_private_key_file: ${SSH_PRIVATE_KEY_FILE}
 EOF
@@ -536,10 +566,12 @@ popd >/dev/null 2>&1
 # Create the Ansible group variables for this system.
 readonly ANSIBLE_GROUP_VARS_DIR=${ANSIBLE_INVENTORIES_DIR}/group_vars
 create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_GROUP_VARS_DIR}
-readonly ANSIBLE_GROUP_VARS_FILE=${ANSIBLE_GROUP_VARS_DIR}/dev-sys.yml
+readonly ANSIBLE_GROUP_VARS_FILE=${ANSIBLE_GROUP_VARS_DIR}/dev_sys.yml
 echo_info "Creating ${ANSIBLE_GROUP_VARS_FILE} ..."
 cat << EOF >| ${ANSIBLE_GROUP_VARS_FILE}
 ---
+local_bin_dir: ${LOCAL_BIN_DIR}
+installation_manifest: ${INSTALLATION_MANIFEST_FILE}
 EOF
 set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_GROUP_VARS_FILE}
 
@@ -555,7 +587,7 @@ if [ ${BASH_ENVIRONMENT_MANAGED_EXTERNALLY} == true ]; then
 	echo_info "Computing the hash of ${BASH_ENVIRONMENT_DIR} ..."
 	readonly BASH_ENVIRONMENT_HASH=$(find . -type f | sort | xargs sha1sum | sha1sum | awk '{ print $1}')
 
-	readonly BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT=${ASSETS_DIR}/bash-environment-previous-hash.sh
+	readonly BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT=${SCRIPT_ASSETS_DIR}/bash-environment-previous-hash.sh
 	if [ -f ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ]; then
 		echo_info "Sourcing ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ..."
 		source ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
@@ -591,13 +623,13 @@ fi
 readonly ANSIBLE_INVENTORY_FILE=${ANSIBLE_INVENTORIES_DIR}/inventory.ini
 echo_info "Creating ${ANSIBLE_INVENTORY_FILE} ..."
 cat << EOF >| ${ANSIBLE_INVENTORY_FILE}
-[dev-sys]
+[dev_sys]
 $(hostname)
 EOF
 set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_INVENTORY_FILE}
 
 # Create the Ansible configuration file.
-readonly ANSIBLE_CONFIG_FILE=${ANSIBLE_ASSETS_DIR}/ansible.cfg
+readonly ANSIBLE_CONFIG_FILE=${ANSIBLE_CONFIG_DIR}/ansible.cfg
 echo_info "Creating ${ANSIBLE_CONFIG_FILE} ..."
 cat << EOF >| ${ANSIBLE_CONFIG_FILE}
 [defaults]
@@ -609,7 +641,8 @@ set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_CONFIG_FILE}
 export ANSIBLE_CONFIG=${ANSIBLE_CONFIG_FILE}
 
 pushd ${ANSIBLE_PROJECT_DIR} >/dev/null 2>&1
-readonly ANSIBLE_CMD="uv run ansible-playbook ${ANSIBLE_DEV_SYS_DIR}/ansible/dev-sys.yml --tags ${ansible_tags}"
+readonly ANSIBLE_PLAYBOOK=${ANSIBLE_DEV_SYS_DIR}/ansible/dev-sys.yml
+readonly ANSIBLE_CMD="uv run ansible-playbook ${ANSIBLE_PLAYBOOK} --tags ${ansible_tags}"
 echo_info "Running the Ansible playbook ..."
 ${ANSIBLE_CMD} || exit 1
 popd >/dev/null

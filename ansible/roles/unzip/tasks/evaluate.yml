@@ -17,7 +17,7 @@
       path: ~/.dev-sys/installation-manifest.txt
       line: '{{ role_name }}'
 
-  # End of block: when: when: which_unzip.rc != 0
+  # End of block: when: which_unzip.rc != 0
 
 - when: which_unzip.rc == 0
   block:

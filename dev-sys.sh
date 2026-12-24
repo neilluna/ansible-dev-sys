@@ -14,12 +14,12 @@ function echo_usage()
 	echo ""
 	echo "Usage: ${SCRIPT_NAME} [options] [<tag> ...]"
 	echo ""
-	echo "Args:"
-	echo "  <tag> ...      Ansible playbook tags to apply during provisioning."
-	echo ""
 	echo "Options:"
 	echo "      --help     Output this help information."
 	echo "  -v, --version  Output the version."
+	echo ""
+	echo "Arguments:"
+	echo "  <tag> ...      Ansible playbook tags to apply during provisioning."
 }
 
 # ANSI color escape sequences for use in echo_color().
@@ -165,6 +165,16 @@ function retry_if_fail()
 	else
 		echo_info "'${*}' succeeded."
 	fi
+}
+
+# Add an entry to the installation manifest, if it is not already there.
+# Usage: add_to_manifest entry
+function add_to_manifest()
+{
+	local entry=${1}
+	grep -Fxq "${entry}" ${INSTALLATION_MANIFEST_FILE} && return
+	echo_info "Adding ${entry} to ${INSTALLATION_MANIFEST_FILE} ..."
+	echo "${entry}" >> ${INSTALLATION_MANIFEST_FILE}
 }
 
 # Modes for provisioned directory and file assets.
@@ -340,11 +350,7 @@ if [ ${?} -ne 0 ]; then
 	echo_info "Installing git ..."
 	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install git ${APT_GET_OPTIONS}
 
-	grep -xq git ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
-	if [ ${?} -ne 0 ]; then
-		echo_info "Adding git to ${INSTALLATION_MANIFEST_FILE} ..."
-		echo git >> ${INSTALLATION_MANIFEST_FILE}
-	fi
+	add_to_manifest git
 fi
 
 # ansible-dev-sys: Where is it, and is it being managed by an external process?
@@ -366,6 +372,11 @@ if [ ${ANSIBLE_DEV_SYS_MANAGED_EXTERNALLY} == false ]; then
 		# Clone a new copy of ansible-dev-sys.
 		readonly NEW_ANSIBLE_DEV_SYS_DIR=${ASSETS_DIR}/new-ansible-dev-sys
 		readonly ANSIBLE_DEV_SYS_URL=https://github.com/neilluna/ansible-dev-sys.git
+		# A previous run may have been interrupted after cloning. If so, git clone would fail on the leftover directory.
+		if [ -d ${NEW_ANSIBLE_DEV_SYS_DIR} ]; then
+			echo_info "Removing leftover ${NEW_ANSIBLE_DEV_SYS_DIR} ..."
+			rm -rf ${NEW_ANSIBLE_DEV_SYS_DIR} || exit 1
+		fi
 		echo_info "Cloning ${ANSIBLE_DEV_SYS_URL} to ${NEW_ANSIBLE_DEV_SYS_DIR} ..."
 		retry_if_fail git clone ${ANSIBLE_DEV_SYS_URL} ${NEW_ANSIBLE_DEV_SYS_DIR}
 		if [ ! -z "${ANSIBLE_DEV_SYS_VERSION}" ]; then
@@ -437,15 +448,13 @@ if [ ${?} -ne 0 ]; then
 	echo_info "Installing build-essential ..."
 	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install build-essential ${APT_GET_OPTIONS}
 
-	grep -xq build-essential ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
-	if [ ${?} -ne 0 ]; then
-		echo_info "Adding build-essential to ${INSTALLATION_MANIFEST_FILE} ..."
-		echo build-essential >> ${INSTALLATION_MANIFEST_FILE}
-	fi
+	add_to_manifest build-essential
 fi
 
 # A Rust toolchain is needed for compiling certain software from source,
 # such as some UV Python distributions and Ansible prerequisite cryptography.
+# Rust may be installed, but not in the PATH if the shell startup files have not been loaded.
+[ -f ${HOME}/.cargo/env ] && source ${HOME}/.cargo/env
 which rustup >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
 	readonly RUST_ASSETS_DIR=${ASSETS_DIR}/rust
@@ -475,14 +484,12 @@ if [ ${?} -ne 0 ]; then
 	set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${HELLO_BIN}
 	${HELLO_BIN} || exit 1
 
-	grep -xq rust ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
-	if [ ${?} -ne 0 ]; then
-		echo_info "Adding rust to ${INSTALLATION_MANIFEST_FILE} ..."
-		echo rust >> ${INSTALLATION_MANIFEST_FILE}
-	fi
+	add_to_manifest rust
 fi
 
 # UV is used to manage Python distributions.
+# UV may be installed, but not in the PATH if the shell startup files have not been loaded.
+[ -f ${HOME}/.local/bin/env ] && source ${HOME}/.local/bin/env
 which uv >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
 	readonly UV_ASSETS_DIR=${ASSETS_DIR}/uv
@@ -506,11 +513,7 @@ if [ ${?} -ne 0 ]; then
 	echo_info "Verifying the UV installation ..."
 	uv --version || exit 1
 
-	grep -xq uv ${INSTALLATION_MANIFEST_FILE} >/dev/null 2>&1
-	if [ ${?} -ne 0 ]; then
-		echo_info "Adding uv to ${INSTALLATION_MANIFEST_FILE} ..."
-		echo uv >> ${INSTALLATION_MANIFEST_FILE}
-	fi
+	add_to_manifest uv
 fi
 
 # Install an isolated instance of Python for use by the dev-sys tools and Ansible.
@@ -520,8 +523,7 @@ if [ ${?} -ne 0 ]; then
 	echo_info "Installing Python ${PYTHON_VERSION} for the UV Ansible project ..."
 	retry_if_fail uv python install ${PYTHON_VERSION}
 
-	echo_info "Adding python-${PYTHON_VERSION} to ${INSTALLATION_MANIFEST_FILE} ..."
-	echo python-${PYTHON_VERSION} >> ${INSTALLATION_MANIFEST_FILE}
+	add_to_manifest python-${PYTHON_VERSION}
 fi
 
 # Create a project for Ansible, and install it.

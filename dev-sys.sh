@@ -220,8 +220,10 @@ ansible_tags=
 
 # Parse the options using GNU getopt.
 # On Mac OS X and FreeBSD, you have to install GNU getopt separately.
-readonly ANSIBLE_DEV_SYS_OPTIONS="use-ext-ansible-dev-sys:,ignore-ext-ansible-dev-sys,use-ansible-dev-sys-version:,use-default-ansible-dev-sys-version"
-readonly BASH_ENVIRONMENT_OPTIONS="use-ext-bash-environment:,ignore-ext-bash-environment,use-bash-environment-version:,use-default-bash-environment-version"
+readonly ANSIBLE_DEV_SYS_OPTIONS="use-ext-ansible-dev-sys:,ignore-ext-ansible-dev-sys,"\
+"use-ansible-dev-sys-version:,use-default-ansible-dev-sys-version"
+readonly BASH_ENVIRONMENT_OPTIONS="use-ext-bash-environment:,ignore-ext-bash-environment,"\
+"use-bash-environment-version:,use-default-bash-environment-version"
 readonly GETOPT_SHORT_OPTIONS="v"
 readonly GETOPT_LONG_OPTIONS="help,version,${ANSIBLE_DEV_SYS_OPTIONS},${BASH_ENVIRONMENT_OPTIONS}"
 parsed_args=$(getopt -o ${GETOPT_SHORT_OPTIONS} -l ${GETOPT_LONG_OPTIONS} -n ${SCRIPT_NAME} -- "${@}")

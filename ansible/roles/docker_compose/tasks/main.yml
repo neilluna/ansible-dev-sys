@@ -19,7 +19,8 @@
 
 - name: Installing command completion ...
   get_url:
-    url: https://raw.githubusercontent.com/docker/compose/{{ docker_compose_version }}/contrib/completion/bash/docker-compose
+    url: "https://raw.githubusercontent.com/docker/compose/{{ docker_compose_version }}\
+      /contrib/completion/bash/docker-compose"
     dest: /etc/bash_completion.d/docker-compose
     group: root
     owner: root

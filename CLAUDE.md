@@ -12,8 +12,9 @@
 
 ## Conventions
 
-- Only use tabs for indentation on Bash scripts.
-- Only use LF line endings.
+- Use tabs for Bash script indentation.
+- Use LF line endings.
+- Keep lines to 120 characters or fewer, counting each tab as 4 characters. Markdown files are exempt.
 
 ## Important Caveats
 

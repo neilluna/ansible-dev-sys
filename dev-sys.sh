@@ -18,6 +18,28 @@ function echo_usage()
 	echo "      --help     Output this help information."
 	echo "  -v, --version  Output the version."
 	echo ""
+	echo "ansible-dev-sys development options:"
+	echo "  --use-ext-ansible-dev-sys <path>  Path to an external ansible-dev-sys."
+	echo "  --ignore-ext-ansible-dev-sys      Don't use an external ansible-dev-sys."
+	echo ""
+	echo "  --use-ansible-dev-sys-version <version>"
+	echo "      Version of ansible-dev-sys to use."
+	echo "      Ignored if using an external ansible-dev-sys."
+	echo "  --use-default-ansible-dev-sys-version"
+	echo "      Use the default version of ansible-dev-sys."
+	echo "      Ignored if using an external ansible-dev-sys."
+	echo ""
+	echo "bash-environment development options:"
+	echo "  --use-ext-bash-environment <path>  Path to external bash-environment."
+	echo "  --ignore-ext-bash-environment      Don't use an external bash-environment."
+	echo ""
+	echo "  --use-bash-environment-version <version>"
+	echo "      Version of bash-environment to use."
+	echo "      Ignored if using an external bash-environment."
+	echo "  --use-default-bash-environment-version"
+	echo "      Use the default version of bash-environment."
+	echo "      Ignored if using an external bash-environment."
+	echo ""
 	echo "Arguments:"
 	echo "  <tag> ...      Ansible playbook tags to apply during provisioning."
 }
@@ -186,12 +208,22 @@ readonly ASSET_FILE_MODE=u+rw-x,${ASSET_NO_GROUP_OTHER_MODE}
 readonly ASSET_SCRIPT_MODE=u+rwx,${ASSET_NO_GROUP_OTHER_MODE}
 
 # Argument variables with default values.
+use_ext_ansible_dev_sys=
+ignore_ext_ansible_dev_sys=
+use_ansible_dev_sys_version=
+use_default_ansible_dev_sys_version=
+use_ext_bash_environment=
+ignore_ext_bash_environment=
+use_bash_environment_version=
+use_default_bash_environment_version=
 ansible_tags=
 
 # Parse the options using GNU getopt.
 # On Mac OS X and FreeBSD, you have to install GNU getopt separately.
+readonly ANSIBLE_DEV_SYS_OPTIONS="use-ext-ansible-dev-sys:,ignore-ext-ansible-dev-sys,use-ansible-dev-sys-version:,use-default-ansible-dev-sys-version"
+readonly BASH_ENVIRONMENT_OPTIONS="use-ext-bash-environment:,ignore-ext-bash-environment,use-bash-environment-version:,use-default-bash-environment-version"
 readonly GETOPT_SHORT_OPTIONS="v"
-readonly GETOPT_LONG_OPTIONS="help,version"
+readonly GETOPT_LONG_OPTIONS="help,version,${ANSIBLE_DEV_SYS_OPTIONS},${BASH_ENVIRONMENT_OPTIONS}"
 parsed_args=$(getopt -o ${GETOPT_SHORT_OPTIONS} -l ${GETOPT_LONG_OPTIONS} -n ${SCRIPT_NAME} -- "${@}")
 return_code=${?}
 readonly PARSED_ARGS=${parsed_args}
@@ -206,6 +238,38 @@ eval set -- "${PARSED_ARGS}"
 # Parse the command line arguments.
 while true; do
 	case "${1}" in
+		--use-ext-ansible-dev-sys)
+			use_ext_ansible_dev_sys="${2}"
+			shift 2
+			;;
+		--ignore-ext-ansible-dev-sys)
+			ignore_ext_ansible_dev_sys=true
+			shift
+			;;
+		--use-ansible-dev-sys-version)
+			use_ansible_dev_sys_version="${2}"
+			shift 2
+			;;
+		--use-default-ansible-dev-sys-version)
+			use_default_ansible_dev_sys_version=true
+			shift
+			;;
+		--use-ext-bash-environment)
+			use_ext_bash_environment="${2}"
+			shift 2
+			;;
+		--ignore-ext-bash-environment)
+			ignore_ext_bash_environment=true
+			shift
+			;;
+		--use-bash-environment-version)
+			use_bash_environment_version="${2}"
+			shift 2
+			;;
+		--use-default-bash-environment-version)
+			use_default_bash_environment_version=true
+			shift
+			;;
 		--help)
 			echo_usage
 			exit 0
@@ -228,6 +292,18 @@ while [ ${#} -gt 0 ]; do
 	fi
 	shift
 done
+if [ ! -z "${use_ext_ansible_dev_sys}" ] && [ ! -z "${ignore_ext_ansible_dev_sys}" ]; then
+	echo_error_and_exit "Cannot specify both an external ansible-dev-sys and ignore it." >&2
+fi
+if [ ! -z "${use_ext_bash_environment}" ] && [ ! -z "${ignore_ext_bash_environment}" ]; then
+	echo_error_and_exit "Cannot specify both an external bash-environment and ignore it." >&2
+fi
+if [ ! -z "${use_ansible_dev_sys_version}" ] && [ ! -z "${use_default_ansible_dev_sys_version}" ]; then
+	echo_error_and_exit "Cannot specify both a specific and the default version of ansible-dev-sys." >&2
+fi
+if [ ! -z "${use_bash_environment_version}" ] && [ ! -z "${use_default_bash_environment_version}" ]; then
+	echo_error_and_exit "Cannot specify both a specific and the default version of bash-environment." >&2
+fi
 
 echo_info "Script: ${SCRIPT_PATH}"
 echo_info "Current user: $(whoami)"
@@ -245,7 +321,8 @@ readonly APT_GET_OPTIONS="--yes --option Dpkg::Options::=--force-confdef --optio
 export PYTHONUNBUFFERED=TRUE
 
 # Create the local bin directory.
-readonly LOCAL_BIN_DIR=${HOME}/bin
+echo_info "Determining where the local bin directory is ..."
+readonly LOCAL_BIN_DIR="$(systemd-path user-binaries)" || exit 1
 create_dir dont_use_sudo ${LOCAL_BIN_DIR}
 
 # Create the dev-sys assets directory.
@@ -256,11 +333,24 @@ create_dir_with_mode ${ASSET_DIR_MODE} ${ASSETS_DIR}
 readonly SCRIPT_ASSETS_DIR=${ASSETS_DIR}/scripts
 create_dir_with_mode ${ASSET_DIR_MODE} ${SCRIPT_ASSETS_DIR}
 
-# Determine the Ansible tags to use.
+# Retrieve the saved Ansible tags.
 saved_ansible_tags=always
 readonly DEV_SYS_VARS_SCRIPT=${SCRIPT_ASSETS_DIR}/dev-sys-vars.sh
-[ -f ${DEV_SYS_VARS_SCRIPT} ] && source ${DEV_SYS_VARS_SCRIPT}
-[ -z "${ansible_tags}" ] && ansible_tags=${saved_ansible_tags}
+if [ -f ${DEV_SYS_VARS_SCRIPT} ]; then
+	echo_info "Sourcing ${DEV_SYS_VARS_SCRIPT} ..."
+	source ${DEV_SYS_VARS_SCRIPT}
+fi
+
+# Merge the saved Ansible tags with the ones provided on the command line.
+# tr puts each tag on a new line.
+# awk is used to trim whitespace, remove empty lines, and remove duplicates.
+# paste combines the unique tags back into a comma-separated list.
+ansible_tags=$(
+	printf '%s,%s\n' "$saved_ansible_tags" "$ansible_tags" |
+	tr ',' '\n' |
+	awk '{$1=$1} NF && !seen[$0]++' |
+	paste -sd, -
+)
 echo_info "Ansible tags: ${ansible_tags}"
 
 # Save the Ansible tags.
@@ -336,15 +426,6 @@ if [ ! -f ${INSTALLATION_MANIFEST_FILE} ]; then
 	set_mode dont_use_sudo ${ASSET_FILE_MODE} ${INSTALLATION_MANIFEST_FILE}
 fi
 
-echo_info "Running apt-get update ..."
-retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get update ${APT_GET_OPTIONS}
-
-echo_info "Running apt-get upgrade ..."
-retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get upgrade ${APT_GET_OPTIONS}
-
-echo_info "Installing or updating software-properties-common ..."
-retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install software-properties-common ${APT_GET_OPTIONS}
-
 which git >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
 	echo_info "Installing git ..."
@@ -353,15 +434,70 @@ if [ ${?} -ne 0 ]; then
 	add_to_manifest git
 fi
 
-# ansible-dev-sys: Where is it, and is it being managed by an external process?
-# If ansible-dev-sys is being managed by an external process, then this script will not update it.
+# Where is ansible-dev-sys, and is it being managed externally?
+ansible_dev_sys_managed_externally=false
+ansible_dev_sys_dir=${ASSETS_DIR}/ansible-dev-sys
 readonly ANSIBLE_DEV_SYS_VARS_SCRIPT=${SCRIPT_ASSETS_DIR}/ansible-dev-sys-vars.sh
 if [ -f ${ANSIBLE_DEV_SYS_VARS_SCRIPT} ]; then
 	echo_info "Sourcing ${ANSIBLE_DEV_SYS_VARS_SCRIPT} ..."
 	source ${ANSIBLE_DEV_SYS_VARS_SCRIPT}
-else
-	readonly ANSIBLE_DEV_SYS_DIR=${ASSETS_DIR}/ansible-dev-sys
-	readonly ANSIBLE_DEV_SYS_MANAGED_EXTERNALLY=false
+fi
+if [ ! -z "${use_ext_ansible_dev_sys}" ]; then
+	ansible_dev_sys_managed_externally=true
+	ansible_dev_sys_dir=${use_ext_ansible_dev_sys}
+elif [ ! -z "${ignore_ext_ansible_dev_sys}" ]; then
+	ansible_dev_sys_managed_externally=false
+	ansible_dev_sys_dir=${ASSETS_DIR}/ansible-dev-sys
+fi
+if [ ! -z "${use_ansible_dev_sys_version}" ]; then
+	ansible_dev_sys_version=${use_ansible_dev_sys_version}
+elif [ ! -z "${use_default_ansible_dev_sys_version}" ]; then
+	unset ansible_dev_sys_version
+fi
+echo_info "Creating ${ANSIBLE_DEV_SYS_VARS_SCRIPT} ..."
+cat << EOF >| ${ANSIBLE_DEV_SYS_VARS_SCRIPT}
+#!/usr/bin/env bash
+ansible_dev_sys_managed_externally=${ansible_dev_sys_managed_externally}
+ansible_dev_sys_dir=${ansible_dev_sys_dir}
+EOF
+readonly ANSIBLE_DEV_SYS_MANAGED_EXTERNALLY=${ansible_dev_sys_managed_externally}
+readonly ANSIBLE_DEV_SYS_DIR=${ansible_dev_sys_dir}
+if [ ! -z "${ansible_dev_sys_version}" ]; then
+	echo ansible_dev_sys_version=${ansible_dev_sys_version} >> ${ANSIBLE_DEV_SYS_VARS_SCRIPT}
+	readonly ANSIBLE_DEV_SYS_VERSION=${ansible_dev_sys_version}
+fi
+
+# Where is bash-environment, and is it being managed externally?
+bash_environment_managed_externally=false
+bash_environment_dir=${ASSETS_DIR}/bash-environment
+readonly BASH_ENVIRONMENT_VARS_SCRIPT=${SCRIPT_ASSETS_DIR}/bash-environment-vars.sh
+if [ -f ${BASH_ENVIRONMENT_VARS_SCRIPT} ]; then
+	echo_info "Sourcing ${BASH_ENVIRONMENT_VARS_SCRIPT} ..."
+	source ${BASH_ENVIRONMENT_VARS_SCRIPT}
+fi
+if [ ! -z ${use_ext_bash_environment} ]; then
+	bash_environment_managed_externally=true
+	bash_environment_dir=${use_ext_bash_environment}
+fi
+if [ ! -z ${ignore_ext_bash_environment} ]; then
+	bash_environment_managed_externally=false
+	bash_environment_dir=${ASSETS_DIR}/bash-environment
+fi
+if [ ! -z "${use_bash_environment_version}" ]; then
+	bash_environment_version=${use_bash_environment_version}
+elif [ ! -z "${use_default_bash_environment_version}" ]; then
+	unset bash_environment_version
+fi
+echo_info "Creating ${BASH_ENVIRONMENT_VARS_SCRIPT} ..."
+cat << EOF >| ${BASH_ENVIRONMENT_VARS_SCRIPT}
+bash_environment_managed_externally=${bash_environment_managed_externally}
+bash_environment_dir=${bash_environment_dir}
+EOF
+readonly BASH_ENVIRONMENT_MANAGED_EXTERNALLY=${bash_environment_managed_externally}
+readonly BASH_ENVIRONMENT_DIR=${bash_environment_dir}
+if [ ! -z "${bash_environment_version}" ]; then
+	echo bash_environment_version=${bash_environment_version} >> ${BASH_ENVIRONMENT_VARS_SCRIPT}
+	readonly BASH_ENVIRONMENT_VERSION=${bash_environment_version}
 fi
 
 # If ansible-dev-sys is being managed by this script (not externally), then install or update it.
@@ -431,17 +567,6 @@ exec $(which bash) -c "${DEV_SYS_SCRIPT} ${*}"
 EOF
 set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${DEV_SYS_PROXY_SCRIPT}
 
-# bash-environment: Where is it, and is it being managed by an external process?
-# If bash-environment is being managed externally, then the Ansible bash-environment role will not update it.
-readonly BASH_ENVIRONMENT_VARS_SCRIPT=${SCRIPT_ASSETS_DIR}/bash-environment-vars.sh
-if [ -f ${BASH_ENVIRONMENT_VARS_SCRIPT} ]; then
-	echo_info "Sourcing ${BASH_ENVIRONMENT_VARS_SCRIPT} ..."
-	source ${BASH_ENVIRONMENT_VARS_SCRIPT}
-else
-	readonly BASH_ENVIRONMENT_DIR=${ASSETS_DIR}/bash-environment
-	readonly BASH_ENVIRONMENT_MANAGED_EXTERNALLY=false
-fi
-
 # build-essential is needed for compiling certain software from source, such as Rust targets.
 which cc >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
@@ -454,7 +579,10 @@ fi
 # A Rust toolchain is needed for compiling certain software from source,
 # such as some UV Python distributions and Ansible prerequisite cryptography.
 # Rust may be installed, but not in the PATH if the shell startup files have not been loaded.
-[ -f ${HOME}/.cargo/env ] && source ${HOME}/.cargo/env
+if [ -f ${HOME}/.cargo/env ]; then
+	echo_info "Sourcing ${HOME}/.cargo/env ..."
+	source ${HOME}/.cargo/env
+fi
 which rustup >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
 	readonly RUST_ASSETS_DIR=${ASSETS_DIR}/rust
@@ -489,7 +617,10 @@ fi
 
 # UV is used to manage Python distributions.
 # UV may be installed, but not in the PATH if the shell startup files have not been loaded.
-[ -f ${HOME}/.local/bin/env ] && source ${HOME}/.local/bin/env
+if [ -f ${HOME}/.local/bin/env ]; then
+	echo_info "Sourcing ${HOME}/.local/bin/env ..."
+	source ${HOME}/.local/bin/env
+fi
 which uv >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
 	readonly UV_ASSETS_DIR=${ASSETS_DIR}/uv
@@ -553,7 +684,6 @@ readonly ANSIBLE_HOST_VARS_DIR=${ANSIBLE_INVENTORIES_DIR}/host_vars
 create_dir_with_mode ${ASSET_DIR_MODE} ${ANSIBLE_HOST_VARS_DIR}
 readonly ANSIBLE_HOST_VARS_FILE=${ANSIBLE_HOST_VARS_DIR}/$(hostname).yml
 echo_info "Creating ${ANSIBLE_HOST_VARS_FILE} ..."
-pushd ${ANSIBLE_PROJECT_DIR} >/dev/null 2>&1
 cat << EOF >| ${ANSIBLE_HOST_VARS_FILE}
 ---
 ansible_connection: ssh
@@ -563,7 +693,6 @@ ansible_user: $(whoami)
 ansible_ssh_private_key_file: ${SSH_PRIVATE_KEY_FILE}
 EOF
 set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_HOST_VARS_FILE}
-popd >/dev/null 2>&1
 
 # Create the Ansible group variables for this system.
 readonly ANSIBLE_GROUP_VARS_DIR=${ANSIBLE_INVENTORIES_DIR}/group_vars

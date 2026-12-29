@@ -1,20 +1,15 @@
 {
 	"files": [
 		{
-			"path": "ansible/dev-sys.yml",
+			"path": "dev-sys.sh",
 			"bookmarks": [
 				{
-					"line": 61,
+					"line": 222,
 					"column": 0,
 					"label": ""
-				}
-			]
-		},
-		{
-			"path": "ansible/roles/python/tasks/install.yml",
-			"bookmarks": [
+				},
 				{
-					"line": 3,
+					"line": 223,
 					"column": 0,
 					"label": ""
 				}

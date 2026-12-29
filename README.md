@@ -44,7 +44,7 @@ Ansible tags can be passed to `dev-sys.sh` as arguments. If no tags are provided
 
 `dev-sys.sh` installs a private bash-environment repository in the `~/.dev-sys` directory. It updates this repository on every run, and installs bash-environment from this repository on every run.
 
-Even if `dev-sys.sh` is run multiple times, it never installs or updates software that is already installed on the computer. The exceptions to this are ansible-dev-sys and bash-environment, which are updated every time `dev-sys.sh` is run.
+Even if `dev-sys.sh` is run multiple times, it does not reinstall or update software that is already installed on the computer. The exceptions are apt packages, which are upgraded on every run, and ansible-dev-sys and bash-environment, which are updated on every run.
 
 ## Developer's notes
 

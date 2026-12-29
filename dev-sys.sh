@@ -426,6 +426,15 @@ if [ ! -f ${INSTALLATION_MANIFEST_FILE} ]; then
 	set_mode dont_use_sudo ${ASSET_FILE_MODE} ${INSTALLATION_MANIFEST_FILE}
 fi
 
+echo_info "Running apt-get update ..."
+retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get update ${APT_GET_OPTIONS}
+
+echo_info "Running apt-get upgrade ..."
+retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get upgrade ${APT_GET_OPTIONS}
+
+echo_info "Installing or updating software-properties-common ..."
+retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install software-properties-common ${APT_GET_OPTIONS}
+
 which git >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
 	echo_info "Installing git ..."

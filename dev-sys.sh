@@ -410,11 +410,12 @@ if [ ! -f ${SSH_AUTHORIZED_KEYS_FILE} ]; then
 fi
 grep -qFx "${SSH_PUBLIC_KEY_CONTENTS}" ${SSH_AUTHORIZED_KEYS_FILE}
 if [ ${?} -ne 0 ]; then
-	echo_info "Adding the dev-sys SSH public key to ${SSH_AUTHORIZED_KEYS_FILE} ..."
 	# If the file does not end with a LF, add one so that the new key is not appended to the last line.
 	if [ -n "$(tail -c 1 ${SSH_AUTHORIZED_KEYS_FILE})" ]; then
+		echo_info "Adding the missing newline to ${SSH_AUTHORIZED_KEYS_FILE} ..."
 		echo >> ${SSH_AUTHORIZED_KEYS_FILE}
 	fi
+	echo_info "Adding the dev-sys SSH public key to ${SSH_AUTHORIZED_KEYS_FILE} ..."
 	echo "${SSH_PUBLIC_KEY_CONTENTS}" >> ${SSH_AUTHORIZED_KEYS_FILE}
 fi
 
@@ -428,11 +429,12 @@ if [ ! -f ${SSH_KNOWN_HOSTS_FILE} ]; then
 fi
 ssh-keygen -F 127.0.0.1 -f ${SSH_KNOWN_HOSTS_FILE} >/dev/null 2>&1
 if [ ${?} -ne 0 ]; then
-	echo_info "Adding 127.0.0.1 to ${SSH_KNOWN_HOSTS_FILE} ..."
 	# If the file does not end with a LF, add one so that the new entries are not appended to the last line.
 	if [ -n "$(tail -c 1 ${SSH_KNOWN_HOSTS_FILE})" ]; then
+		echo_info "Adding the missing newline to ${SSH_KNOWN_HOSTS_FILE} ..."
 		echo >> ${SSH_KNOWN_HOSTS_FILE}
 	fi
+	echo_info "Adding 127.0.0.1 to ${SSH_KNOWN_HOSTS_FILE} ..."
 	ssh-keyscan -H 127.0.0.1 >> ${SSH_KNOWN_HOSTS_FILE} 2>/dev/null
 	ssh-keygen -F 127.0.0.1 -f ${SSH_KNOWN_HOSTS_FILE} >/dev/null 2>&1
 	if [ ${?} -ne 0 ]; then

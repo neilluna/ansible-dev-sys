@@ -9,9 +9,9 @@
         version: "{{ bash_environment_version }}"
       register: git_bash_environment_status
     # If git fails, the task will automatically fail and stop the playbook.
-    - name: "Determining if {{ bash_environment_dir }}/bashenv.sh install should be run ..."
+    - name: "Getting the commit hash of {{ bash_environment_dir }} ..."
       ansible.builtin.set_fact:
-        bash_environment_run_install: "{{ git_bash_environment_status.changed }}"
+        bash_environment_hash: "{{ git_bash_environment_status.after }}"
     - name: "Adding {{ role_name }} to {{ installation_manifest }} ..."
       ansible.builtin.lineinfile:
         path: "{{ installation_manifest }}"
@@ -21,8 +21,16 @@
     path: "{{ bash_environment_dir }}/bashenv.sh"
     state: "file"
     mode: "u+x"
-- name: "If install should be run ..."
-  when: bash_environment_run_install
+- name: "If bash_environment has changed since the last successful install ..."
+  when: bash_environment_hash != bash_environment_previous_hash
   block:
     - name: "Running {{ bash_environment_dir }}/bashenv.sh install ..."
       ansible.builtin.shell: "{{ bash_environment_dir }}/bashenv.sh install"
+    # The hash must be saved after the install, so that a failed install is attempted again on the next run.
+    - name: "Creating {{ bash_environment_previous_hash_script }} ..."
+      ansible.builtin.copy:
+        dest: "{{ bash_environment_previous_hash_script }}"
+        content: |
+          #!/usr/bin/env bash
+          bash_environment_previous_hash={{ bash_environment_hash }}
+        mode: "u+rwx,go-rwx"

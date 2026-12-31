@@ -749,45 +749,35 @@ installation_manifest: ${INSTALLATION_MANIFEST_FILE}
 EOF
 set_mode dont_use_sudo ${ASSET_FILE_MODE} ${ANSIBLE_GROUP_VARS_FILE}
 
-# Determine if the Ansible bash-environment role needs to run its "install" script.
-# The "install" script only needs to be run if bash-environment changes.
-# If bash-environment is being managed by this script (not externally),
-# then the Ansible bash-environment role will detect changes to bash-environment, and nothing needs to be done here.
-# If bash-environment is being managed externally,
-# then changes to bash-environment are detected with hashes of the directory's contents. That is done here.
-bash_environment_run_install=false
+# The Ansible bash-environment role runs "bashenv.sh install" if bash-environment has changed since the last successful
+# install. To detect changes, it compares the current hash to the one that it saved after the last successful install.
+# If bash-environment is being managed by this script (not externally), then the role uses the Git commit hash.
+# If bash-environment is being managed externally, then a hash of the directory's contents is used. That is done here.
+bash_environment_hash=
 if [ ${BASH_ENVIRONMENT_MANAGED_EXTERNALLY} == true ]; then
 	pushd ${BASH_ENVIRONMENT_DIR} >/dev/null
 	echo_info "Computing the hash of ${BASH_ENVIRONMENT_DIR} ..."
-	readonly BASH_ENVIRONMENT_HASH=$(find . -type f | sort | xargs sha1sum | sha1sum | awk '{ print $1}')
-
-	readonly BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT=${SCRIPT_ASSETS_DIR}/bash-environment-previous-hash.sh
-	if [ -f ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ]; then
-		echo_info "Sourcing ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ..."
-		source ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
-		if [ "${BASH_ENVIRONMENT_HASH}" != "${bash_environment_previous_hash}" ]; then
-			bash_environment_run_install=true
-		fi
-	else
-		bash_environment_run_install=true
-	fi
-
-	echo_info "Creating ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ..."
-	cat <<-EOF >| ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
-	#!/usr/bin/env bash
-	bash_environment_previous_hash=${BASH_ENVIRONMENT_HASH}
-	EOF
-	set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
+	bash_environment_hash=$(find . -type f | sort | xargs sha1sum | sha1sum | awk '{ print $1}')
 	popd >/dev/null
 fi
-echo_info "bash_environment_run_install = ${bash_environment_run_install}"
+readonly BASH_ENVIRONMENT_HASH=${bash_environment_hash}
+
+# Retrieve the hash from the last successful install. The Ansible bash-environment role creates this script.
+bash_environment_previous_hash=
+readonly BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT=${SCRIPT_ASSETS_DIR}/bash-environment-previous-hash.sh
+if [ -f ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ]; then
+	echo_info "Sourcing ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT} ..."
+	source ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
+fi
 
 # Add the bash-environment variables to the Ansible group variables.
 echo_info "Adding the bash-environment variables to ${ANSIBLE_GROUP_VARS_FILE} ..."
 cat << EOF >> ${ANSIBLE_GROUP_VARS_FILE}
 bash_environment_dir: ${BASH_ENVIRONMENT_DIR}
 bash_environment_managed_externally: ${BASH_ENVIRONMENT_MANAGED_EXTERNALLY}
-bash_environment_run_install: ${bash_environment_run_install}
+bash_environment_hash: '${BASH_ENVIRONMENT_HASH}'
+bash_environment_previous_hash: '${bash_environment_previous_hash}'
+bash_environment_previous_hash_script: ${BASH_ENVIRONMENT_PREVIOUS_HASH_SCRIPT}
 EOF
 if [ ! -z "${BASH_ENVIRONMENT_VERSION}" ]; then
 	echo "bash_environment_version: '${BASH_ENVIRONMENT_VERSION}'" >> ${ANSIBLE_GROUP_VARS_FILE}

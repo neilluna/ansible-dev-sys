@@ -1,4 +1,5 @@
 ---
+bash_environment_hash: ""
 bash_environment_managed_externally: false
-bash_environment_run_install: false
+bash_environment_previous_hash: ""
 bash_environment_version: master

@@ -152,7 +152,7 @@ function check_program()
 {
 	local program=${1}
 	echo_info "Checking for program '${program}' ..."
-	local full_path=$(which ${program})
+	local full_path=$(type -P ${program})
 	if [ -z "${full_path}" ]; then
 		echo_error_and_exit "Cannot find '${program}'."
 	fi
@@ -457,15 +457,28 @@ retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get update ${APT_GET_OPTIONS}
 echo_info "Running apt-get upgrade ..."
 retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get upgrade ${APT_GET_OPTIONS}
 
-echo_info "Installing or updating software-properties-common ..."
-retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install software-properties-common ${APT_GET_OPTIONS}
+dpkg-query -W -f='${Status}' software-properties-common 2>/dev/null | grep -qFx "install ok installed"
+if [ ${?} -ne 0 ]; then
+	echo_info "Installing software-properties-common ..."
+	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install software-properties-common ${APT_GET_OPTIONS}
 
-which git >/dev/null 2>&1
+	add_to_manifest software-properties-common
+fi
+
+type -P git >/dev/null
 if [ ${?} -ne 0 ]; then
 	echo_info "Installing git ..."
 	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install git ${APT_GET_OPTIONS}
 
 	add_to_manifest git
+fi
+
+type -P curl >/dev/null
+if [ ${?} -ne 0 ]; then
+	echo_info "Installing curl ..."
+	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install curl ${APT_GET_OPTIONS}
+
+	add_to_manifest curl
 fi
 
 # Where is ansible-dev-sys, and is it being managed externally?
@@ -619,7 +632,7 @@ EOF
 set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${DEV_SYS_PROXY_SCRIPT}
 
 # build-essential is needed for compiling certain software from source, such as Rust targets.
-which cc >/dev/null 2>&1
+dpkg-query -W -f='${Status}' build-essential 2>/dev/null | grep -qFx "install ok installed"
 if [ ${?} -ne 0 ]; then
 	echo_info "Installing build-essential ..."
 	retry_if_fail sudo ${DEBIAN_FRONTEND_VAR} apt-get install build-essential ${APT_GET_OPTIONS}
@@ -634,7 +647,7 @@ if [ -f ${HOME}/.cargo/env ]; then
 	echo_info "Sourcing ${HOME}/.cargo/env ..."
 	source ${HOME}/.cargo/env
 fi
-which rustup >/dev/null 2>&1
+type -P rustup >/dev/null
 if [ ${?} -ne 0 ]; then
 	readonly RUST_ASSETS_DIR=${ASSETS_DIR}/rust
 	create_dir_with_mode ${ASSET_DIR_MODE} ${RUST_ASSETS_DIR}
@@ -672,7 +685,7 @@ if [ -f ${HOME}/.local/bin/env ]; then
 	echo_info "Sourcing ${HOME}/.local/bin/env ..."
 	source ${HOME}/.local/bin/env
 fi
-which uv >/dev/null 2>&1
+type -P uv >/dev/null
 if [ ${?} -ne 0 ]; then
 	readonly UV_ASSETS_DIR=${ASSETS_DIR}/uv
 	create_dir_with_mode ${ASSET_DIR_MODE} ${UV_ASSETS_DIR}

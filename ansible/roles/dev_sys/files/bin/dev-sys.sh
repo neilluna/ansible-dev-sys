@@ -1,2 +1,2 @@
 #!/usr/bin/env bash
-exec $(which bash) -c "~/.dev-sys/scripts/dev-sys-proxy.sh ${*}"
+exec bash ~/.dev-sys/scripts/dev-sys-proxy.sh "${@}"

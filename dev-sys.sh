@@ -199,6 +199,21 @@ function add_to_manifest()
 	echo "${entry}" >> ${INSTALLATION_MANIFEST_FILE}
 }
 
+# Check that an external repository contains an expected file.
+# Echo an error message and exit the script if it does not.
+# Usage: check_external_repo name dir expected_file
+function check_external_repo()
+{
+	local name=${1}
+	local dir=${2}
+	local expected_file=${3}
+	echo_info "Checking for external ${name} at ${dir} ..."
+	if [ ! -f "${dir}/${expected_file}" ]; then
+		echo_error "Cannot find external ${name} at '${dir}'. '${expected_file}' is missing." >&2
+		echo_error_and_exit "Use --use-ext-${name} to correct the path, or --ignore-ext-${name} to not use it." >&2
+	fi
+}
+
 # Modes for provisioned directory and file assets.
 # This will keep things private.
 # Along with other things, these modes are also used for private keys and credentials.
@@ -460,6 +475,11 @@ elif [ ! -z "${ignore_ext_ansible_dev_sys}" ]; then
 	ansible_dev_sys_managed_externally=false
 	ansible_dev_sys_dir=${ASSETS_DIR}/ansible-dev-sys
 fi
+if [ "${ansible_dev_sys_managed_externally}" == true ]; then
+	# The path must be absolute because this script changes directories before using it.
+	ansible_dev_sys_dir=$(realpath --canonicalize-missing --no-symlinks "${ansible_dev_sys_dir}") || exit 1
+	check_external_repo ansible-dev-sys "${ansible_dev_sys_dir}" ansible/dev-sys.yml
+fi
 if [ ! -z "${use_ansible_dev_sys_version}" ]; then
 	ansible_dev_sys_version=${use_ansible_dev_sys_version}
 elif [ ! -z "${use_default_ansible_dev_sys_version}" ]; then
@@ -493,6 +513,11 @@ fi
 if [ ! -z ${ignore_ext_bash_environment} ]; then
 	bash_environment_managed_externally=false
 	bash_environment_dir=${ASSETS_DIR}/bash-environment
+fi
+if [ "${bash_environment_managed_externally}" == true ]; then
+	# The path must be absolute because this script changes directories before using it.
+	bash_environment_dir=$(realpath --canonicalize-missing --no-symlinks "${bash_environment_dir}") || exit 1
+	check_external_repo bash-environment "${bash_environment_dir}" bashenv.sh
 fi
 if [ ! -z "${use_bash_environment_version}" ]; then
 	bash_environment_version=${use_bash_environment_version}
@@ -552,29 +577,36 @@ if [ ${ANSIBLE_DEV_SYS_MANAGED_EXTERNALLY} == false ]; then
 		echo -e "${CYAN}Moving ${NEW_ANSIBLE_DEV_SYS_DIR} to ${ANSIBLE_DEV_SYS_DIR} ...${RESET}"
 		mv ${NEW_ANSIBLE_DEV_SYS_DIR} ${ANSIBLE_DEV_SYS_DIR} || exit 1
 		readonly DEV_SYS_SCRIPT=${ANSIBLE_DEV_SYS_DIR}/dev-sys.sh
-		echo -e "${CYAN}Executing ${DEV_SYS_SCRIPT} ...${RESET}"
+		echo -e "${CYAN}Executing \${DEV_SYS_SCRIPT} ...${RESET}"
 		EOF
 		cat <<-'EOF' >> ${ANSIBLE_DEV_SYS_UPDATE_SCRIPT}
-		DEV_SYS_CALLED_FROM_SELF_UPDATE=not_blank exec $(which bash) -c "${DEV_SYS_SCRIPT}"
+		DEV_SYS_CALLED_FROM_SELF_UPDATE=not_blank exec bash "${DEV_SYS_SCRIPT}"
 		EOF
 		set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${ANSIBLE_DEV_SYS_UPDATE_SCRIPT}
 		echo_info "Executing ${ANSIBLE_DEV_SYS_UPDATE_SCRIPT} ..."
-		exec $(which bash) -c "${ANSIBLE_DEV_SYS_UPDATE_SCRIPT}"
+		exec bash "${ANSIBLE_DEV_SYS_UPDATE_SCRIPT}"
 	else
 		echo_info "Removing ${ANSIBLE_DEV_SYS_UPDATE_SCRIPT} ..."
 		rm -f ${ANSIBLE_DEV_SYS_UPDATE_SCRIPT}
 	fi
 fi
 
-# Create a proxy to this script.
+# Create a proxy to the dev-sys.sh in ansible-dev-sys.
+# This may not be the script that is currently running.
 readonly DEV_SYS_PROXY_SCRIPT=${SCRIPT_ASSETS_DIR}/dev-sys-proxy.sh
 echo_info "Creating ${DEV_SYS_PROXY_SCRIPT} ..."
 cat << EOF >| ${DEV_SYS_PROXY_SCRIPT}
 #!/usr/bin/env bash
-readonly DEV_SYS_SCRIPT=${SCRIPT_PATH}
-EOF
-cat << 'EOF' >> ${DEV_SYS_PROXY_SCRIPT}
-exec $(which bash) -c "${DEV_SYS_SCRIPT} ${*}"
+readonly DEV_SYS_SCRIPT=${ANSIBLE_DEV_SYS_DIR}/dev-sys.sh
+if [ ! -f "\${DEV_SYS_SCRIPT}" ]; then
+	echo -e "${RED}dev-sys.sh: Error: Cannot find '\${DEV_SYS_SCRIPT}'.${RESET}" >&2
+	echo -e "${RED}If ansible-dev-sys was moved, run this from its new location:${RESET}" >&2
+	echo -e "${RED}  bash ./dev-sys.sh --use-ext-ansible-dev-sys .${RESET}" >&2
+	echo -e "${RED}To stop using an external ansible-dev-sys, run any copy of dev-sys.sh with:${RESET}" >&2
+	echo -e "${RED}  --ignore-ext-ansible-dev-sys${RESET}" >&2
+	exit 1
+fi
+exec bash "\${DEV_SYS_SCRIPT}" "\${@}"
 EOF
 set_mode dont_use_sudo ${ASSET_SCRIPT_MODE} ${DEV_SYS_PROXY_SCRIPT}
 

@@ -26,7 +26,8 @@
   block:
     - name: "Running {{ bash_environment_dir }}/bashenv.sh install ..."
       ansible.builtin.shell: "{{ bash_environment_dir }}/bashenv.sh install"
-    # The hash must be saved after the install, so that a failed install is attempted again on the next run.
+    # If the install fails, the task will automatically fail and stop the playbook, and the hash will not be updated.
+    # If the hash is not updated, the next run will attempt the install again.
     - name: "Creating {{ bash_environment_previous_hash_script }} ..."
       ansible.builtin.copy:
         dest: "{{ bash_environment_previous_hash_script }}"
